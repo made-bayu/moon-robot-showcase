@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>3D model view</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #15161a; }
+  canvas { display: block; }
+  #hud { position: fixed; left: 14px; bottom: 12px; color: #c8c8cc; font: 13px/1.5 system-ui, sans-serif; user-select: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./libs/three.module.js", "three/addons/": "./libs/addons/" } }
+</script>
+</head>
+<body>
+<div id="hud">Drag: orbit · Right-drag / Shift-drag: pan · Scroll: zoom · Space: play/pause</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x15161a);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.01, 50);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.maxPolarAngle = Math.PI * 0.495;
+
+// key, fill and sky lights; the robot scene sets its own light levels in buildEnvironment()
+const key = new THREE.DirectionalLight(0xfff1de, 2.2);
+key.position.set(1.2, 2.0, 1.4);
+scene.add(key);
+const fill = new THREE.DirectionalLight(0xbfd4ff, 0.8);
+fill.position.set(-1.6, 1.0, -0.8);
+scene.add(fill);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x30281f, 0.35));
+
+const params = new URLSearchParams(location.search);
+const modelFile = params.get('model') || 'desk_scene.glb';
+let mixer = null;
+let playing = true;
+const isRobot = /robot/i.test(modelFile);
+
+// ---- environment for the robot: standing on a small moon, deep space behind ----
+const env = { stars: null, eyeLight: null, eyeL: null, eyeR: null, visor: null, eyeBase: 0.012 };
+function buildEnvironment() {
+  // space backdrop: dark blue gradient with faint nebula patches
+  const cv = document.createElement('canvas');
+  cv.width = 1024; cv.height = 1024;
+  const g = cv.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, 1024);
+  grad.addColorStop(0, '#03060f');
+  grad.addColorStop(0.55, '#070d1c');
+  grad.addColorStop(1, '#010204');
+  g.fillStyle = grad; g.fillRect(0, 0, 1024, 1024);
+  for (const [x, y, r, c] of [[250, 250, 300, 'rgba(30,90,125,0.20)'], [790, 700, 340, 'rgba(70,45,120,0.18)'], [630, 170, 220, 'rgba(20,75,95,0.15)']]) {
+    const ng = g.createRadialGradient(x, y, 0, x, y, r);
+    ng.addColorStop(0, c); ng.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = ng; g.fillRect(0, 0, 1024, 1024);
+  }
+  const bgTex = new THREE.CanvasTexture(cv);
+  bgTex.colorSpace = THREE.SRGBColorSpace;
+  scene.background = bgTex;
+  scene.fog = null;
+
+  const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.9, metalness: 0.0, ...o });
+
+  // stars on a far shell
+  const starCount = 1900, sp = new Float32Array(starCount * 3), sc = new Float32Array(starCount * 3);
+  const palette = [[1, 1, 1], [0.75, 0.86, 1], [1, 0.9, 0.75], [0.7, 0.95, 1]];
+  for (let i = 0; i < starCount; i++) {
+    const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, s = Math.sqrt(1 - u * u), R = 14 + Math.random() * 10;
+    sp[i * 3] = Math.cos(a) * s * R; sp[i * 3 + 1] = u * R; sp[i * 3 + 2] = Math.sin(a) * s * R;
+    const c = palette[(Math.random() * palette.length) | 0], b = 0.5 + Math.random() * 0.5;
+    sc[i * 3] = c[0] * b; sc[i * 3 + 1] = c[1] * b; sc[i * 3 + 2] = c[2] * b;
+  }
+  const sgeo = new THREE.BufferGeometry();
+  sgeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+  sgeo.setAttribute('color', new THREE.BufferAttribute(sc, 3));
+  const stars = new THREE.Points(sgeo, new THREE.PointsMaterial({ size: 2.0, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0.95, depthWrite: false, fog: false }));
+  scene.add(stars); env.stars = stars;
+
+  // far planets: blue earth-like world, small pale moon, ringed giant
+  const earth = new THREE.Mesh(new THREE.SphereGeometry(1.0, 48, 32), new THREE.MeshStandardMaterial({ color: 0x2f6fb5, roughness: 0.7, metalness: 0.0, emissive: 0x0c2748, emissiveIntensity: 0.7 }));
+  earth.position.set(-7.0, 2.6, -9.5); scene.add(earth);
+  const landMat = new THREE.MeshStandardMaterial({ color: 0x4f9a72, roughness: 0.85, emissive: 0x123322, emissiveIntensity: 0.5 });
+  const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf2f5f8, roughness: 0.9, metalness: 0.0, emissive: 0x2c3238, emissiveIntensity: 0.5 });
+  for (const [dx, dy, dz, r, mat] of [[0.55, 0.32, 0.72, 0.32, landMat], [0.86, 0.02, 0.48, 0.24, landMat], [0.22, 0.52, 0.78, 0.2, landMat], [0.5, 0.62, 0.58, 0.18, cloudMat], [0.75, -0.28, 0.58, 0.16, cloudMat]]) {
+    const patch = new THREE.Mesh(new THREE.SphereGeometry(r, 24, 16), mat);
+    patch.position.set(dx, dy, dz).normalize().multiplyScalar(0.9);
+    patch.scale.z = 0.5; patch.lookAt(0, 0, 0); earth.add(patch);
+  }
+  const farMoon = new THREE.Mesh(new THREE.SphereGeometry(0.42, 40, 28), std(0xc9c5bb, { roughness: 1.0 }));
+  farMoon.position.set(8.5, 2.2, -12.0); scene.add(farMoon);
+  const giant = new THREE.Mesh(new THREE.SphereGeometry(1.5, 48, 32), std(0xc79a5e, { roughness: 0.85, emissive: 0x2a1c0c, emissiveIntensity: 0.5 }));
+  giant.position.set(10.5, 3.4, -22.0); scene.add(giant);
+  const giantRing = new THREE.Mesh(new THREE.RingGeometry(1.95, 2.95, 96), new THREE.MeshBasicMaterial({ color: 0xd9b78a, side: THREE.DoubleSide, transparent: true, opacity: 0.45, fog: false }));
+  giantRing.position.copy(giant.position); giantRing.rotation.set(-1.15, 0.35, 0.2); scene.add(giantRing);
+
+  // the moon the robot stands on (top of sphere at y ~ 0), grey with dark maria and speckle
+  const R = 2.0;
+  const mCv = document.createElement('canvas'); mCv.width = 1024; mCv.height = 512;
+  const mg = mCv.getContext('2d');
+  mg.fillStyle = '#74726e'; mg.fillRect(0, 0, 1024, 512);
+  for (let i = 0; i < 9; i++) {
+    const x = Math.random() * 1024, y = 100 + Math.random() * 320, rx = 70 + Math.random() * 130, ry = 40 + Math.random() * 70;
+    const gr = mg.createRadialGradient(x, y, 0, x, y, rx);
+    gr.addColorStop(0, 'rgba(70,68,66,0.55)'); gr.addColorStop(1, 'rgba(70,68,66,0)');
+    mg.save(); mg.translate(x, y); mg.scale(1, ry / rx); mg.translate(-x, -y);
+    mg.fillStyle = gr; mg.beginPath(); mg.arc(x, y, rx, 0, Math.PI * 2); mg.fill(); mg.restore();
+  }
+  for (let i = 0; i < 900; i++) {
+    const x = Math.random() * 1024, y = Math.random() * 512, r = 1 + Math.random() * 9;
+    mg.fillStyle = Math.random() < 0.55 ? 'rgba(55,54,52,' + (0.05 + Math.random() * 0.14) + ')' : 'rgba(190,188,182,' + (0.04 + Math.random() * 0.10) + ')';
+    mg.beginPath(); mg.arc(x, y, r, 0, Math.PI * 2); mg.fill();
+  }
+  const mTex = new THREE.CanvasTexture(mCv); mTex.colorSpace = THREE.SRGBColorSpace;
+  mTex.wrapS = THREE.RepeatWrapping;
+  const moon = new THREE.Mesh(new THREE.SphereGeometry(R, 128, 80), new THREE.MeshStandardMaterial({ map: mTex, color: 0xdedcd6, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.35 }));
+  moon.position.set(0, -R + 0.0005, 0); moon.rotation.set(0.55, 1.2, 0.35); scene.add(moon);
+
+  // craters: flat dark cap with a thin lighter band, bent to the moon surface
+  const craterMat = new THREE.MeshStandardMaterial({ color: 0x55544f, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.25 });
+  const craterRim = new THREE.MeshStandardMaterial({ color: 0x96938c, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.35 });
+  const upVec = new THREE.Vector3(0, 1, 0);
+  const placed = [];
+  const craterGroup = new THREE.Group();
+  for (let k = 0; k < 500 && placed.length < 52; k++) {
+    const theta = 0.10 + Math.random() * 1.0;
+    const phi = Math.random() * Math.PI * 2;
+    const rad = 0.016 + Math.pow(Math.random(), 1.8) * 0.10;
+    if (R * theta < 0.15 + rad) continue;
+    const dir = new THREE.Vector3(Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi));
+    let ok = true;
+    for (const q of placed) { if (dir.angleTo(q.dir) * R < (rad + q.rad) * 0.95) { ok = false; break; } }
+    if (!ok) continue;
+    placed.push({ dir, rad });
+    const cap = rad / R;
+    const q = new THREE.Quaternion().setFromUnitVectors(upVec, dir);
+    const bowl = new THREE.Mesh(new THREE.SphereGeometry(R + 0.0008, 24, 6, 0, Math.PI * 2, 0, cap), craterMat);
+    bowl.position.copy(moon.position); bowl.quaternion.copy(q); craterGroup.add(bowl);
+    const band = new THREE.Mesh(new THREE.SphereGeometry(R + 0.0016, 28, 4, 0, Math.PI * 2, cap * 0.84, cap * 0.18), craterRim);
+    band.position.copy(moon.position); band.quaternion.copy(q); craterGroup.add(band);
+  }
+  scene.add(craterGroup);
+
+  // soft contact shadow under the base
+  const shCv = document.createElement('canvas'); shCv.width = 256; shCv.height = 256;
+  const sg = shCv.getContext('2d');
+  const sgrad = sg.createRadialGradient(128, 128, 6, 128, 128, 126);
+  sgrad.addColorStop(0, 'rgba(0,0,0,0.62)'); sgrad.addColorStop(0.55, 'rgba(0,0,0,0.30)'); sgrad.addColorStop(1, 'rgba(0,0,0,0)');
+  sg.fillStyle = sgrad; sg.fillRect(0, 0, 256, 256);
+  const shTex = new THREE.CanvasTexture(shCv);
+  const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34), new THREE.MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false, fog: false }));
+  blob.rotation.x = -Math.PI / 2; blob.position.y = 0.0016; blob.renderOrder = 1; scene.add(blob);
+
+  // sunlight from the upper right, cool planet-shine fill, cyan back rim
+  key.color.set(0xfff4e6); key.intensity = 2.6; fill.intensity = 0.35;
+  const cyanRim = new THREE.PointLight(0x35d4ff, 0.5, 1.6, 2);
+  cyanRim.position.set(0.1, 0.24, -0.42); scene.add(cyanRim);
+
+  // small cyan light in front of the visor; it follows the head
+  const eyeLight = new THREE.PointLight(0x66e8ff, env.eyeBase, 0.4, 2);
+  scene.add(eyeLight); env.eyeLight = eyeLight;
+}
+
+// ---- custom additive glow shader (billboard halo around emissive parts) ----
+const glowDefs = {
+  eye_glow: { color: new THREE.Color(0.35, 0.9, 1.0), size: 0.060, intensity: 0.60 },
+  chest_glow: { color: new THREE.Color(1.0, 0.35, 0.12), size: 0.080, intensity: 0.65 },
+  tip_glow: { color: new THREE.Color(1.0, 0.55, 0.15), size: 0.055, intensity: 0.60 },
+  warm_bulb: { color: new THREE.Color(1.0, 0.62, 0.26), size: 0.150, intensity: 0.55 }
+};
+const halos = [];
+const haloGeo = new THREE.PlaneGeometry(1, 1);
+function makeHaloMaterial(color, intensity) {
+  return new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: color }, uIntensity: { value: intensity }, uTime: { value: 0 } },
+    vertexShader: `
+      varying vec2 vUv;
+      uniform float uTime;
+      void main() {
+        vUv = uv;
+        vec3 p = position;
+        float pulse = 1.0 + 0.05 * sin(uTime * 3.0);
+        p.xy *= pulse;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: `
+      varying vec2 vUv;
+      uniform vec3 uColor;
+      uniform float uIntensity;
+      void main() {
+        float d = length(vUv - 0.5) * 2.0;
+        float core = smoothstep(0.55, 0.0, d);
+        float halo = pow(max(1.0 - d, 0.0), 2.2);
+        float a = core * 0.45 + halo * 0.55;
+        gl_FragColor = vec4(uColor * a * uIntensity, a);
+      }`,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+}
+
+new GLTFLoader().load('../' + modelFile, (gltf) => {
+  const model = gltf.scene;
+  if (isRobot) buildEnvironment();
+  scene.add(model);
+  model.traverse((obj) => {
+    if (!obj.isMesh) return;
+    if (obj.name === 'visor') env.visor = obj;
+    const mname = obj.material && obj.material.name;
+    const def = mname && glowDefs[mname];
+    if (!def) return;
+    const isEye = mname === 'eye_glow';
+    if (isEye && isRobot) {
+      obj.material.emissiveIntensity = 1.25;
+      if (obj.name === 'eye_l') env.eyeL = obj;
+      if (obj.name === 'eye_r') env.eyeR = obj;
+    }
+    obj.geometry.computeBoundingSphere();
+    const center = obj.geometry.boundingSphere.center.clone();
+    const lift = isEye && isRobot ? 0.0055 : 0; // keep eye halos clear of the visor front
+    const size = isEye && isRobot ? 0.058 : def.size;
+    const inten = isEye && isRobot ? 1.15 : def.intensity;
+    const quad = new THREE.Mesh(haloGeo, makeHaloMaterial(def.color, inten));
+    quad.scale.setScalar(size);
+    quad.renderOrder = 10;
+    scene.add(quad);
+    halos.push({ mesh: obj, quad, center, lift });
+    if (isEye && isRobot) {
+      const outer = new THREE.Mesh(haloGeo, makeHaloMaterial(new THREE.Color(0.25, 0.8, 1.0), 0.3));
+      outer.scale.setScalar(0.095);
+      outer.renderOrder = 9;
+      scene.add(outer);
+      halos.push({ mesh: obj, quad: outer, center, lift });
+    }
+  });
+  const box = new THREE.Box3().setFromObject(model);
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const radius = size.length() * 0.5;
+  controls.target.copy(center);
+  controls.autoRotate = gltf.animations.length > 0;
+  controls.autoRotateSpeed = 1.2;
+  const dir = new THREE.Vector3(0.55, 0.62, 0.95).normalize();
+  camera.position.copy(center).addScaledVector(dir, radius / Math.tan(THREE.MathUtils.degToRad(19)) * 0.92);
+  controls.update();
+  const hud = document.getElementById('hud');
+  if (gltf.animations.length > 0) {
+    mixer = new THREE.AnimationMixer(model);
+    gltf.animations.forEach((clip) => {
+      const action = mixer.clipAction(clip);
+      action.setLoop(THREE.LoopRepeat, Infinity);
+      action.play();
+    });
+    hud.textContent = 'Playing: ' + gltf.animations.map((c) => c.name + ' (' + c.duration.toFixed(1) + 's)').join(', ') + ' · ' + hud.textContent;
+  } else {
+    hud.textContent += ' · ' + modelFile;
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && mixer) {
+      e.preventDefault();
+      playing = !playing;
+      mixer.timeScale = playing ? 1 : 0;
+      hud.dataset.state = playing ? 'playing' : 'paused';
+    }
+  });
+}, undefined, (err) => {
+  document.getElementById('hud').textContent = 'Load error: ' + err;
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+const clock = new THREE.Clock();
+const haloPos = new THREE.Vector3();
+const eyeMid = new THREE.Vector3();
+const eyeFwd = new THREE.Vector3();
+function syncHalos(t) {
+  if (env.visor) eyeFwd.setFromMatrixColumn(env.visor.matrixWorld, 2).normalize();
+  for (const h of halos) {
+    haloPos.copy(h.center).applyMatrix4(h.mesh.matrixWorld);
+    if (h.lift) haloPos.addScaledVector(eyeFwd, h.lift);
+    h.quad.position.copy(haloPos);
+    h.quad.quaternion.copy(camera.quaternion);
+    h.quad.material.uniforms.uTime.value = t;
+  }
+  if (env.eyeLight && env.eyeL && env.eyeR && env.visor) {
+    eyeMid.copy(env.eyeL.geometry.boundingSphere.center).applyMatrix4(env.eyeL.matrixWorld);
+    haloPos.copy(env.eyeR.geometry.boundingSphere.center).applyMatrix4(env.eyeR.matrixWorld);
+    eyeMid.add(haloPos).multiplyScalar(0.5);
+    env.eyeLight.position.copy(eyeMid).addScaledVector(eyeFwd, 0.055);
+    env.eyeLight.intensity = env.eyeBase * (0.92 + 0.08 * Math.sin(t * 3.0));
+  }
+}
+renderer.setAnimationLoop(() => {
+  const dt = clock.getDelta();
+  if (mixer) mixer.update(dt);
+  if (env.stars) env.stars.rotation.y += dt * 0.008;
+  scene.updateMatrixWorld();
+  syncHalos(clock.elapsedTime);
+  controls.update();
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

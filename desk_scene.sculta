@@ -1,0 +1,191 @@
+# Cozy nocturnal desk corner - Sculta-Pipe diorama (metres, Z-up)
+# Pipeline: beveled walnut base + articulated brass lamp + ceramic mug + 2-gear paperweight.
+
+# ---------------- shared parameters ----------------
+wood_l = 0.90
+wood_w = 0.60
+wood_h = 0.036
+zt = wood_h                         # top face of the walnut base
+
+# ---------------- 1. beveled walnut base ----------------
+wood_base = box(wood_l, wood_w, wood_h, z0=0)
+  | bevel(vertical, 0.014, segs=4)
+  | bevel(top_rim, 0.005, segs=3)
+  | mat("walnut", color=(0.235, 0.130, 0.068), metallic=0.0, roughness=0.40)
+  | group("desk/wood_base")
+
+# ---------------- 2. articulated brass desk lamp ----------------
+lx = -0.27
+ly = 0.12
+base_r = 0.086
+base_h = 0.043
+p0x = lx
+p0y = ly
+p0z = zt + base_h + 0.018          # shoulder hinge centre (barrel rests on base top)
+p1x = -0.185
+p1y = 0.085
+p1z = zt + 0.336
+p2x = -0.070
+p2y = 0.035
+p2z = zt + 0.362
+p0 = (p0x, p0y, p0z)
+p1 = (p1x, p1y, p1z)
+p2 = (p2x, p2y, p2z)
+arm_r = 0.008
+knob_r = 0.018
+
+# weighted revolved base with a stepped collar for the shoulder joint
+lamp_base = revolve([(0.0, 0.0), (base_r, 0.0), (base_r, 0.005), (0.079, 0.011),
+                     (0.055, 0.014), (0.040, 0.018), (0.026, 0.026), (0.026, base_h - 0.003),
+                     (0.018, base_h), (0.0, base_h)], segs=64)
+  | move(lx, ly, zt)
+  | mat("brass_base", color=(0.78, 0.58, 0.24), metallic=1.0, roughness=0.28)
+  | group("lamp/base")
+
+# shoulder hinge barrel + centre flange
+lamp_hinge_shoulder = cyl(knob_r, 0.052, axis=y, at=p0)
+  | add(cyl(0.022, 0.014, axis=y, at=p0))
+  | mat("brass_hinge", color=(0.66, 0.47, 0.17), metallic=1.0, roughness=0.36)
+  | intent("seated")
+  | group("lamp/hinge_shoulder")
+
+# lower articulated arm rod (shoulder -> elbow)
+lamp_arm_lower = tube([p0, p1], r=arm_r)
+  | mat("brass_arm", color=(0.84, 0.64, 0.27), metallic=1.0, roughness=0.24)
+  | intent("seated")
+  | group("lamp/arm_lower")
+
+# elbow hinge barrel
+lamp_hinge_elbow = cyl(0.017, 0.046, axis=y, at=p1)
+  | add(cyl(0.021, 0.012, axis=y, at=p1))
+  | mat("brass_hinge", color=(0.66, 0.47, 0.17), metallic=1.0, roughness=0.36)
+  | intent("seated")
+  | group("lamp/hinge_elbow")
+
+# upper arm rod (elbow -> head)
+lamp_arm_upper = tube([p1, p2], r=0.007)
+  | mat("brass_arm", color=(0.84, 0.64, 0.27), metallic=1.0, roughness=0.24)
+  | intent("seated")
+  | group("lamp/arm_upper")
+
+# head hinge barrel
+lamp_hinge_head = cyl(0.015, 0.040, axis=y, at=p2)
+  | add(cyl(0.018, 0.010, axis=y, at=p2))
+  | mat("brass_hinge", color=(0.66, 0.47, 0.17), metallic=1.0, roughness=0.36)
+  | intent("seated")
+  | group("lamp/hinge_head")
+
+# lamp socket neck under the head hinge
+lamp_socket = cyl(0.011, 0.080, at=(p2x, p2y, p2z - 0.053))
+  | mat("brass_hinge", color=(0.66, 0.47, 0.17), metallic=1.0, roughness=0.36)
+  | intent("seated")
+  | group("lamp/socket")
+
+# revolved bell shade (hollow thick shell, open rim at bottom)
+shade_rim_z = 0.270
+lamp_shade = revolve([(0.021, 0.108), (0.029, 0.104), (0.048, 0.074), (0.070, 0.034),
+                      (0.084, 0.004), (0.084, 0.0), (0.080, 0.0), (0.079, 0.004),
+                      (0.066, 0.033), (0.044, 0.072), (0.026, 0.100), (0.017, 0.105),
+                      (0.017, 0.108), (0.021, 0.108)], segs=64)
+  | move(p2x, p2y, shade_rim_z)
+  | mat("brass_shade", color=(0.86, 0.65, 0.28), metallic=1.0, roughness=0.22)
+  | group("lamp/shade")
+
+# translucent glass dome hanging under the shade (hollow revolved shell with neck)
+dome_z = 0.262
+lamp_dome = revolve([(0.012, -0.050), (0.036, -0.041), (0.050, -0.020), (0.054, 0.000),
+                     (0.046, 0.024), (0.030, 0.040), (0.016, 0.050), (0.016, 0.058),
+                     (0.012, 0.058), (0.012, 0.050), (0.026, 0.040), (0.042, 0.024),
+                     (0.050, 0.000), (0.046, -0.019), (0.034, -0.038), (0.012, -0.046),
+                     (0.012, -0.050)], segs=64)
+  | move(p2x, p2y, dome_z)
+  | mat("warm_glass", color=(0.96, 0.92, 0.85), transmission=0.90, roughness=0.06, alpha=0.42, metallic=0.0)
+  | intent("seated")
+  | group("lamp/dome")
+
+# warm emissive bulb on a short stem inside the dome
+lamp_bulb = sphere(0.023, at=(p2x, p2y, dome_z))
+  | add(cyl(0.0045, 0.050, at=(p2x, p2y, dome_z + 0.041)))
+  | mat("warm_bulb", color=(1.0, 0.86, 0.62), emissive=(1.0, 0.62, 0.26), roughness=0.30)
+  | intent("seated")
+  | group("lamp/bulb")
+
+# ---------------- 3. ceramic coffee mug ----------------
+mx = 0.115
+my = -0.105
+mug_r = 0.046
+mug_h = 0.095
+
+mug_body = revolve([(0.0, 0.010), (0.031, 0.010), (0.037, 0.012), (0.040, 0.016),
+                    (0.040, 0.082), (0.041, 0.089), (0.043, 0.093), (0.0455, 0.0935),
+                    (0.046, 0.090), (0.046, 0.012), (0.044, 0.004), (0.039, 0.0),
+                    (0.0, 0.0), (0.0, 0.010)], segs=64)
+  | move(mx, my, zt)
+  | mat("stoneware_glaze", color=(0.87, 0.83, 0.76), metallic=0.0, roughness=0.24)
+  | group("mug/body")
+
+# curved handle swept along a bezier path (ends embedded in the mug wall)
+_hx = mx + mug_r - 0.002
+_handle_path = bezier([(_hx, my, zt + 0.078), (mx + 0.108, my, zt + 0.084),
+                       (mx + 0.108, my, zt + 0.020), (_hx, my, zt + 0.024)], segs=24)
+mug_handle = tube(_handle_path, r=0.0070)
+  | mat("stoneware_glaze", color=(0.87, 0.83, 0.76), metallic=0.0, roughness=0.24)
+  | intent("seated")
+  | group("mug/handle")
+
+# dark coffee surface inside the mug
+mug_coffee = cyl(0.0398, 0.004, at=(mx, my, zt + 0.082))
+  | mat("coffee", color=(0.10, 0.045, 0.022), metallic=0.0, roughness=0.10)
+  | group("mug/coffee")
+
+# ---------------- 4. interlocking 2-gear paperweight ----------------
+gx = 0.255
+gy = 0.135
+gm = 0.0040                         # gear module
+gz1 = 24                            # steel gear teeth
+gz2 = 14                            # copper gear teeth
+gh = 0.012                          # gear face width
+gbore = 0.006
+gcd = gm * (gz1 + gz2) / 2          # meshing centre distance
+pair_shift = 0.010                  # centre the 24T/14T pair on the plate
+cax = gx + pair_shift - gcd / 2
+cbx = gx + pair_shift + gcd / 2
+plate_l = 0.190
+plate_w = 0.125
+plate_t = 0.012
+gear_z = zt + plate_t + 0.0015 + gh / 2
+pin_r = 0.0058
+pin_top = zt + plate_t + 0.026
+
+# rounded brushed steel base plate
+gear_plate = rect2d(plate_l, plate_w)
+  | fillet2d(0.020, segs=8)
+  | extrude2d(0.0, plate_t)
+  | move(gx, gy, zt)
+  | mat("brushed_steel_plate", color=(0.70, 0.72, 0.76), metallic=1.0, roughness=0.38)
+  | group("gears/plate")
+
+# steel driver gear (24 teeth)
+gear_steel = gear(gz1, module=gm, h=gh, bore=gbore)
+  | move(cax, gy, gear_z)
+  | mat("brushed_steel", color=(0.76, 0.78, 0.82), metallic=1.0, roughness=0.32)
+  | group("gears/steel")
+
+# copper driven gear (14 teeth, phase-rotated by 180/z2 to mesh)
+gear_copper = gear(gz2, module=gm, h=gh, bore=gbore)
+  | rot(0, 0, 180 / gz2)
+  | move(cbx, gy, gear_z)
+  | mat("copper", color=(0.91, 0.52, 0.33), metallic=1.0, roughness=0.26)
+  | group("gears/copper")
+
+# steel axle pin with head flange
+pin_steel = cyl(pin_r, 0.026, at=(cax, gy, zt + plate_t + 0.013))
+  | add(cyl(0.0095, 0.004, at=(cax, gy, pin_top + 0.001)))
+  | mat("brushed_steel", color=(0.76, 0.78, 0.82), metallic=1.0, roughness=0.32)
+  | group("gears/pin_steel")
+
+# copper axle pin with head flange
+pin_copper = cyl(pin_r, 0.026, at=(cbx, gy, zt + plate_t + 0.013))
+  | add(cyl(0.0095, 0.004, at=(cbx, gy, pin_top + 0.001)))
+  | mat("copper", color=(0.91, 0.52, 0.33), metallic=1.0, roughness=0.26)
+  | group("gears/pin_copper")
