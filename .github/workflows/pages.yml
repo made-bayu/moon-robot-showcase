@@ -1,4 +1,4 @@
-name: Deploy Freebuff Showcase to GitHub Pages
+name: Deploy Moon Robot Showcase to GitHub Pages
 
 on:
   push:
